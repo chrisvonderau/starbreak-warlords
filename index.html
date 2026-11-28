@@ -162,6 +162,8 @@ html[data-tier=phone] .btn { min-height: 50px; margin: 8px 0; }
   html[data-tier=phone] #sTitle .row2 { grid-column: 2; grid-row: 3 / 5; } }
 /* [fullscreen] fullscreen button (above menus so it also works on the title), one-time tip, controller badge side */
 #bFull { z-index: 7; } #bFull.on { border-color: rgba(95, 243, 255, 0.7); }
+/* [fullscreen] fill-window view: only where element fullscreen does not exist (iPhone Safari, a frame that forbids it) */
+html.sbFill, html.sbFill body { height: 100dvh; } html.sbFill #game { height: 100dvh; }
 #fsTip { position: fixed; left: 50%; top: calc(var(--sat) + 74px); transform: translateX(-50%); z-index: 31; pointer-events: none; padding: 8px 16px; border-radius: 14px;
   background: rgba(8, 14, 28, 0.88); border: 1px solid rgba(95, 243, 255, 0.45); color: var(--ink); font-size: 16px; font-weight: 700; text-align: center; max-width: calc(100vw - 24px - var(--sal) - var(--sar)); width: max-content; }
 html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-area-inset-left, 0px)) !important; }
@@ -7919,24 +7921,33 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     }
     v.boxes = box;
   }
-  // [fullscreen] Fullscreen API (with webkit prefixes): button next to pause/mute, F key, controller left-stick held in for 1 s.
-  // iPhone Safari has no element fullscreen: the button is hidden there and a one-time tip suggests Add to Home Screen.
+  // [fullscreen] Fullscreen API, one shared implementation (v2): button next to pause/mute, F key, controller left-stick held in for 1 s.
+  //  - the request is made directly inside the user gesture (no await, no timer) on <html>, with the webkit prefix as fallback;
+  //  - toggling is decided from the real document.fullscreenElement state, guarded against double-fire (key repeat, tap + click)
+  //    and against a second toggle while one is still in flight;
+  //  - ONE fullscreenchange / webkitfullscreenchange handler only updates the button and re-fits the canvas, it never requests;
+  //  - a rejected request only shows a message: it never flips into another mode;
+  //  - only where element fullscreen does not exist at all (iPhone Safari, a frame that forbids it) does the button switch a stable
+  //    "fill window" view on and off, labelled as such.
   var sbFs = (function () {
     let d = document,
       el = d.documentElement,
+      lastT = -1e9,
+      pendUntil = 0,
+      settleUntil = 0,
+      relT = [],
+      // installed Home Screen / app launch only. NOT (display-mode: fullscreen): that also matches while the Fullscreen API is
+      // active, which used to hide the button the moment full screen began and left no way to exit with it
       standalone = () => {
         try {
-          return !!(
-            navigator.standalone ||
-            (typeof matchMedia == "function" &&
-              (matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches))
-          );
+          return !active() && !!(navigator.standalone || (typeof matchMedia == "function" && matchMedia("(display-mode: standalone)").matches));
         } catch {
           return !1;
         }
       },
       can = () => !!((d.fullscreenEnabled || d.webkitFullscreenEnabled) && (el.requestFullscreen || el.webkitRequestFullscreen)),
       active = () => !!(d.fullscreenElement || d.webkitFullscreenElement),
+      fill = () => el.classList.contains("sbFill"),
       msg = (t, ms) => {
         let b = q("fsTip");
         b &&
@@ -7945,25 +7956,67 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
           clearTimeout(msg.t),
           (msg.t = setTimeout(() => b.classList.add("hidden"), ms || 3500)));
       };
+    function relayout() {
+      // one immediate re-fit plus two trailing ones (browsers animate the change and report sizes late); never touches the mode
+      relT.forEach(clearTimeout);
+      settleUntil = performance.now() + 900;
+      Bt();
+      relT = [setTimeout(Bt, 150), setTimeout(Bt, 600)];
+    }
     function sync() {
       let on = active(),
-        b = q("bFull");
+        fl = !on && fill(),
+        real = can(),
+        b = q("bFull"),
+        lab = real
+          ? on
+            ? "Exit full screen"
+            : "Full screen"
+          : fl
+            ? "Exit fill-window view"
+            : "Fill window (full screen is not available in this browser)";
       (b &&
-        (b.classList.toggle("on", on),
-        b.setAttribute("aria-label", on ? "Exit full screen" : "Full screen"),
-        (q("fsIn").style.display = on ? "none" : ""),
-        (q("fsOut").style.display = on ? "" : "none")),
+        (b.classList.toggle("on", on || fl),
+        b.setAttribute("aria-label", lab),
+        (b.title = lab),
+        (q("fsIn").style.display = on || fl ? "none" : ""),
+        (q("fsOut").style.display = on || fl ? "" : "none")),
         ns());
     }
+    function fillToggle() {
+      let on = !fill();
+      el.classList.toggle("sbFill", on);
+      sync();
+      relayout();
+      msg(
+        on
+          ? sbTouchDev
+            ? "Filling the window. This browser can't hide its toolbar; for true full screen use Share \u2192 Add to Home Screen"
+            : "Filling the window. This page isn't allowed to go full screen here; open it in its own tab for true full screen"
+          : "Back to the normal view",
+        on ? 7000 : 2500,
+      );
+    }
     function toggle(fromPad) {
-      let fail = () => fromPad && msg("Press F or the full-screen button to go full screen");
-      if (!can()) return (fromPad || msg(standalone() ? "Already full screen" : "Add to Home Screen for full screen"), !1);
+      let now = performance.now();
+      if (now - lastT < 450 || now < pendUntil) return !1; // double-fire (key repeat, tap + click) or a change still in flight
+      lastT = now;
+      if (!can()) return (standalone() ? msg("Already full screen") : fillToggle(), !0);
+      let fail = () => {
+        pendUntil = 0;
+        sync();
+        msg(
+          fromPad
+            ? "This browser won't start full screen from a controller. Press F or use the full-screen button"
+            : "The browser blocked full screen. Press F or the full-screen button to try again",
+        );
+      };
       try {
-        let p = active()
-          ? (d.exitFullscreen || d.webkitExitFullscreen).call(d)
-          : el.requestFullscreen
-            ? el.requestFullscreen({ navigationUI: "hide" })
-            : el.webkitRequestFullscreen(window.Element && Element.ALLOW_KEYBOARD_INPUT);
+        let p;
+        pendUntil = now + 1500; // cleared by the change / error events or the rejection below
+        if (active()) p = (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+        else if (el.requestFullscreen) p = el.requestFullscreen({ navigationUI: "hide" });
+        else p = el.webkitRequestFullscreen(window.Element && Element.ALLOW_KEYBOARD_INPUT);
         p && p.catch && p.catch(fail);
       } catch {
         fail();
@@ -7972,15 +8025,33 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     }
     function show() {
       // a Home Screen launch is already full screen; with a menu open on a narrow screen the corner is the panel's
-      return can() && !standalone() && (!v.screen || innerWidth >= 700);
+      return !standalone() && (!v.screen || innerWidth >= 700);
     }
     function tip() {
       // iPhone (no element fullscreen): one-time hint on the title, only in the browser (not from the Home Screen)
       if (can() || standalone() || !sbTouchDev || _t("fsTip", !1)) return;
-      (jt("fsTip", !0), msg("Add to Home Screen for full screen (Share → Add to Home Screen)", 9000));
+      (jt("fsTip", !0), msg("Add to Home Screen for full screen (Share \u2192 Add to Home Screen)", 9000));
     }
-    for (let t of ["fullscreenchange", "webkitfullscreenchange"]) d.addEventListener(t, () => (sync(), ss()));
-    return { can, active, standalone, toggle, show, sync, tip, msg };
+    // a window blur right around a full-screen change is the browser's transition, not the player leaving: look again once it settles
+    function settling() {
+      return performance.now() < Math.max(pendUntil, settleUntil);
+    }
+    function after(fn) {
+      setTimeout(fn, Math.max(60, Math.max(pendUntil, settleUntil) - performance.now() + 350));
+    }
+    function onChange() {
+      pendUntil = 0;
+      sync();
+      relayout();
+    }
+    function onError() {
+      pendUntil = 0;
+      sync();
+      msg("The browser blocked full screen. Press F or the full-screen button to try again");
+    }
+    for (let t of ["fullscreenchange", "webkitfullscreenchange"]) d.addEventListener(t, onChange);
+    for (let t of ["fullscreenerror", "webkitfullscreenerror"]) d.addEventListener(t, onError);
+    return { can, active, standalone, toggle, show, sync, tip, msg, settling, after, fill };
   })();
   function Wa() {
     let e = {};
@@ -8365,7 +8436,8 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     document.hidden && (dt(!0, "hidden"), Qe.clear(), Nt.clear());
   });
   addEventListener("blur", () => {
-    (dt(!0, "blur"), Qe.clear(), Nt.clear());
+    let go = () => (dt(!0, "blur"), Qe.clear(), Nt.clear());
+    sbFs.settling() ? sbFs.after(() => document.hasFocus() || go()) : go(); // [fullscreen] ignore the blur a full-screen change itself causes
   });
   addEventListener("pagehide", () => dt(!0, "hidden"));
   for (let e of ["gesturestart", "gesturechange", "gestureend"])
@@ -10419,7 +10491,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
   q("bFull").addEventListener("pointerdown", (e) => {
     e.stopPropagation();
   });
-  Me("bFull", () => sbFs.toggle(!1)); // [fullscreen]
+  Me("bFull", () => (sbFs.toggle(!1), q("bFull").blur())); // [fullscreen] blur: a focused button must not re-toggle on Enter
   function os() {
     for (let e of document.querySelectorAll(".seg")) {
       let o = e.dataset.set;
