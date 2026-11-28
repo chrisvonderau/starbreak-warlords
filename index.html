@@ -271,7 +271,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     <p><b style="color:#ff6a8a">Warlords</b> — the campaign is 4 sectors of 4 waves, each ending in a warlord: <b>THE LOOM</b> (swaying thread streams, falling walls with one gap, spirals), <b>THE HARROW</b> (fans, bursts, red beams, rings, breachers), <b>CINDERWAKE</b> (a burning rake beam that chases you, mine-sowing dashes, seeker missiles) and the final <b>ECLIPSE SOVEREIGN</b> (crown fans, eclipse rings, a gravity well, echoes of the others, then a total eclipse). Each warlord warps in with a name card, and its health bar shows every phase. Beat the Sovereign to win.</p>
     <p><b style="color:#ffc04a">Endless</b> — after the victory, CONTINUE INTO ENDLESS keeps your score, ships, upgrades and run powers and carries on from level 21. Every 5th level a warlord returns, remixed: faster shots, shorter rests, extra patterns. ENDLESS on the title starts at level 21 too, with all three run powers.</p>
     <p><b style="color:#9dff8a">Easy mode</b> — EASY MODE on the title opens a sector select: start at any sector or jump straight to any warlord. Ships never run out, the station can't fall, enemy shots are slower, warlords have half their health. Easy keeps its own best scores. PLAY still offers the original Easy / Normal difficulty.</p>
-    <p><b style="color:#ffc04a">2 players (co-op)</b> — on the title pick 2 PLAYERS (or press 2), then press A on controller 2. Controller 1 (or keyboard, mouse, touch) flies the cyan ship, controller 2 the amber one. Works in every mode, including Easy and Endless. Score and scrap are shared. A player who runs out of ships goes <b>down</b>: the partner flies over the ring and holds there for 1.5 s to revive them (the next extra ship or a REVIVE in the upgrade bay also works). <b style="color:#ffd66e">TEAM SUPER</b>: when both players PULSE within half a second of each other, a combined strike wipes every enemy shot, hits every enemy and the warlord hard, and shields both ships (18 s cooldown, shown above the station).</p>
+    <p><b style="color:#ffc04a">2 players (co-op)</b> — connect both Xbox controllers (press a button on each) and co-op switches on by itself: press A on the second controller to join, or just press PLAY. You can also drop in later, at any wave, by pressing A on the second controller. The first controller (or keyboard, mouse, touch) flies the cyan ship, the second controller the amber one; each controller steers only its own ship. Works in every mode, including Easy and Endless. Score and scrap are shared. A player who runs out of ships goes <b>down</b>: the partner flies over the ring and holds there for 1.5 s to revive them (the next extra ship or a REVIVE in the upgrade bay also works). <b style="color:#ffd66e">TEAM SUPER</b>: when both players PULSE within half a second of each other, a combined strike wipes every enemy shot, hits every enemy and the warlord hard, and shields both ships (18 s cooldown, shown above the station).</p>
     <p>Mac keys: P/Esc pause · M mute · R restart · F full screen</p>
     <p><b style="color:#fff">Xbox controller</b> — left stick moves (push gently to creep, all the way for full speed) or D-pad · <b style="color:#5ff3ff">A</b> pulse · <b style="color:#fff">Start</b> pause · B back · Y mute · View restart · hold the left stick in for a second for full screen. In menus, the D-pad picks and A presses.</p>
     </div>
@@ -2202,7 +2202,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
           joinWave: n.wave,
           stats: [{}, {}],
         }));
-      mid && (Co_hpScale(), p("coop_join", { pl: 1 }));
+      mid && (Co_hpScale(), Co_midBoss(), p("coop_join", { pl: 1 }));
     }
     function Co_sw(i) {
       let c = n.co;
@@ -2337,6 +2337,11 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
       for (let t of n.enemies)
         t.coHp || ((t.coHp = 1), (t.hp = Math.round(t.hp * CO_K.hp)), (t.maxHp = Math.round(t.maxHp * CO_K.hp)));
     }
+    function Co_midBoss() {
+      // [padfix] a boss already in the fight gets the co-op HP boost too, keeping its current health fraction
+      let b = n.boss;
+      b && !b.coHp && ((b.coHp = 1), (b.hpm *= CO_K.hp), (b.max = Math.round(b.max * CO_K.hp)), (b.hp = Math.round(b.hp * CO_K.hp)));
+    }
     function Co_bossHp() {
       let b = n.boss;
       b && !b.coHp && ((b.coHp = 1), (b.hpm *= CO_K.hp), (b.max = Math.round(b.max * CO_K.hp)), (b.hp = b.max));
@@ -2400,8 +2405,9 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
         g = n.co.pux[1].wing;
       ((B.x = pe(B.x * d, h.player, n.W - h.player)), g && (g.x *= d));
     }
-    // player 2 joins a run in progress: only during the first wave
-    y.join = () => (n.coop || n.over || n.wave > (n.w0 || 0) ? !1 : (Co_init(!0), !0)); // [warlords] first wave of any start point
+    // [padfix] player 2 can drop in at any wave while a wave or its intro is running; between waves (clear / shop / trial) the app waits
+    y.join = () => (n.coop || n.over || (n.phase !== "intro" && n.phase !== "wave") ? !1 : (Co_init(!0), !0));
+    y.joinReady = () => !n.coop && !n.over && (n.phase === "intro" || n.phase === "wave");
     y.coWho = () => (n.coop ? n.co.cur : 0);
     e.coop && Co_init(!1);
     // [overdrive] ===== sim side: Sector Trials, run powers, ricochet assist, lance, chain follow-ups =====
@@ -7945,7 +7951,17 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
           return !1;
         }
       },
-      can = () => !!((d.fullscreenEnabled || d.webkitFullscreenEnabled) && (el.requestFullscreen || el.webkitRequestFullscreen)),
+      // [fsfix2] shown / used whenever ANY fullscreen request method exists (Safari exposes only webkit-prefixed names on older versions,
+      // and fullscreenEnabled may be missing there); a refusal is handled when the request is made, not guessed beforehand
+      can = () => !!(el.requestFullscreen || el.webkitRequestFullscreen || (d.body && (d.body.requestFullscreen || d.body.webkitRequestFullscreen))),
+      isMac = () => {
+        try {
+          return !sbTouchDev && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+        } catch {
+          return !1;
+        }
+      },
+      macMsg = () => (isMac() ? "Press Ctrl+Cmd+F for Mac full screen" : "Press F11 for full screen"),
       active = () => !!(d.fullscreenElement || d.webkitFullscreenElement),
       fill = () => el.classList.contains("sbFill"),
       msg = (t, ms) => {
@@ -8002,6 +8018,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
       if (now - lastT < 450 || now < pendUntil) return !1; // double-fire (key repeat, tap + click) or a change still in flight
       lastT = now;
       if (!can()) return (standalone() ? msg("Already full screen") : fillToggle(), !0);
+      if (!active() && fill()) return (fillToggle(), !0); // [fsfix2] leaving the fill-window fallback first
       let fail = () => {
         pendUntil = 0;
         sync();
@@ -8012,12 +8029,37 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
         );
       };
       try {
-        let p;
         pendUntil = now + 1500; // cleared by the change / error events or the rejection below
-        if (active()) p = (d.exitFullscreen || d.webkitExitFullscreen).call(d);
-        else if (el.requestFullscreen) p = el.requestFullscreen({ navigationUI: "hide" });
-        else p = el.webkitRequestFullscreen(window.Element && Element.ALLOW_KEYBOARD_INPUT);
-        p && p.catch && p.catch(fail);
+        if (active()) {
+          let p = (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+          p && p.catch && p.catch(fail);
+        } else {
+          // [fsfix2] all made synchronously inside the click / key handler: <html> unprefixed, <html> webkit, <body> unprefixed, <body> webkit.
+          // The next one is only tried when the previous throws or its promise rejects; if every one fails, fill the window and say how.
+          let kb = (window.Element && Element.ALLOW_KEYBOARD_INPUT) || 0,
+            tries = [];
+          for (let o of [el, d.body]) {
+            o && o.requestFullscreen && tries.push(() => o.requestFullscreen());
+            o && o.webkitRequestFullscreen && tries.push(() => (kb ? o.webkitRequestFullscreen(kb) : o.webkitRequestFullscreen()));
+          }
+          let k = 0,
+            next = () => {
+              while (k < tries.length) {
+                let t = tries[k++];
+                try {
+                  let p = t();
+                  if (p && p.catch) p.catch(() => (active() ? 0 : next()));
+                  return;
+                } catch {}
+              }
+              if (active()) return;
+              if (fromPad) return fail();
+              pendUntil = 0;
+              fill() || fillToggle();
+              msg(macMsg(), 8000);
+            };
+          next();
+        }
       } catch {
         fail();
       }
@@ -8028,6 +8070,8 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
       return !standalone() && (!v.screen || innerWidth >= 700);
     }
     function tip() {
+      // [fsfix2] Mac: always say how to get full screen by keyboard if the button does not do it (once per page load)
+      if (isMac() && !tip.mac) ((tip.mac = !0), msg("Full screen: press F, the corner button, or Ctrl+Cmd+F on a Mac", 8000));
       // iPhone (no element fullscreen): one-time hint on the title, only in the browser (not from the Home Screen)
       if (can() || standalone() || !sbTouchDev || _t("fsTip", !1)) return;
       (jt("fsTip", !0), msg("Add to Home Screen for full screen (Share \u2192 Add to Home Screen)", 9000));
@@ -8051,7 +8095,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     }
     for (let t of ["fullscreenchange", "webkitfullscreenchange"]) d.addEventListener(t, onChange);
     for (let t of ["fullscreenerror", "webkitfullscreenerror"]) d.addEventListener(t, onError);
-    return { can, active, standalone, toggle, show, sync, tip, msg, settling, after, fill };
+    return { can, active, standalone, toggle, show, sync, tip, msg, settling, after, fill, macMsg };
   })();
   function Wa() {
     let e = {};
@@ -8986,7 +9030,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
   // Controller roles: pad slot Co.pad2 is player 2 once joined; every other pad (and keyboard, mouse, touch) is player 1.
   // Player 2 joins by pressing A on controller 2 (on the title, or during the first wave of a run). With only one
   // controller connected, A on the title makes that controller player 2 and player 1 uses keyboard, mouse or touch.
-  var Co = { want: se.players === "2", joined: !1, pad2: -1, st2: { x: 0, y: 0, t: 0 }, pulse2: !1, tickT: 1, hint: "" },
+  var Co = { want: se.players === "2", joined: !1, pad2: -1, st2: { x: 0, y: 0, t: 0 }, pulse2: !1, tickT: 1, hint: "", n: 0, man: !1, auto: !1, pend: -1 },
     CO_COL = ["#5ff3ff", "#ffc04a"];
   function Co_isRun() {
     return !!(v.sim && v.sim.s.coop);
@@ -9006,15 +9050,53 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     }
   }
   // the pad whose A press would join as player 2 right now (-1: none)
+  // [padfix] every pad is pinned to ONE role by its slot (slots follow gamepad index, first pad to appear = slot 0):
+  //   player 1 = the lowest pad that is not player 2 / the joining pad; player 2 = the pad that joined; any further pad is a spare
+  //   (menus only). Pads are never merged into one ship once a second pad exists.
+  function Co_act() {
+    let a = [];
+    for (let j = 0; j < 4; j++) Co_slotOn(j) && a.push(j);
+    return a;
+  }
   function Co_cand() {
     if (!Co.want || Co.joined) return -1;
-    if (v.scene !== "play") return Co_slotOn(1) ? 1 : Co_pads() === 1 && Co_slotOn(0) ? 0 : -1;
+    let a = Co_act();
+    if (v.scene !== "play") return a.length > 1 ? a[1] : a.length === 1 ? a[0] : -1;
     let s = v.sim && v.sim.s;
-    return s && !s.coop && !s.over && s.wave === (s.w0 || 0) && Co_slotOn(1) ? 1 : -1;
+    return s && !s.coop && !s.over && a.length > 1 ? a[1] : -1;
+  }
+  function Co_p1() {
+    let c = Co.want && Co.joined ? Co.pad2 : -1,
+      j = Co_cand();
+    for (let i = 0; i < 4; i++) if (Co_slotOn(i) && i !== c && i !== j) return i;
+    return -1;
+  }
+  // two controllers connected: co-op switches on by itself (unless 1 PLAYER was picked on purpose), so PLAY never starts solo by accident
+  function Co_auto() {
+    let n = Co_pads(),
+      t = v.scene !== "play",
+      ch = !1;
+    (n >= 2 && Co.n < 2 && (Co.man = !1), (Co.n = n));
+    n >= 2 && !Co.want && !Co.man && ((Co.want = !0), (Co.auto = !0), (ch = !0));
+    t && Co.auto && n < 2 && !Co.joined && ((Co.want = !1), (Co.auto = !1), (ch = !0));
+    ch && t && as();
   }
   function Co_start() {
+    Co.pend = -1;
+    Co_auto();
     Co.joined && !Co_slotOn(Co.pad2) && ((Co.joined = !1), (Co.pad2 = -1));
+    if (Co.want && !Co.joined) {
+      let a = Co_act();
+      a.length > 1 && Co_join(a[1]);
+    }
     return (Co.st2.x = Co.st2.y = 0), (Co.pulse2 = !1), Co.want && Co.joined;
+  }
+  // drop player 2 into the run in progress (when it is a safe moment), else remember it and do it at the next safe moment
+  function Co_try(j) {
+    if (v.scene !== "play" || j !== Co_cand() || !v.sim) return !1;
+    let e0 = v.sim.s.events.length;
+    if (!v.sim.join()) return !1;
+    return (Fa(v.sim.s.events.slice(e0)), Co_join(j), Wn(!0), !0);
   }
   function Co_join(j) {
     ((Co.joined = !0), (Co.pad2 = j), (Co.pulse2 = !1));
@@ -9024,10 +9106,12 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     Mt("ui_tap");
   }
   function Co_slotOf(pl) {
-    return pl === 1 && Co.pad2 >= 0 ? Co.pad2 : Co.pad2 === 0 ? 1 : 0;
+    let c = Co_p1();
+    return pl === 1 ? Co.pad2 : c >= 0 ? c : 0;
   }
   function Co_toggle(want) {
     ((Co.want = want === void 0 ? !Co.want : !!want), (se.players = Co.want ? "2" : "1"), Ss());
+    ((Co.man = !Co.want), (Co.auto = !1));
     Co.want || ((Co.joined = !1), (Co.pad2 = -1));
     as();
   }
@@ -9038,16 +9122,19 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     if (!b || !h) return;
     ((b.textContent = Co.want ? "2 PLAYERS · CO-OP" : "1 PLAYER"), b.setAttribute("aria-pressed", String(Co.want)), b.classList.toggle("on", Co.want));
     let n = Co_pads(),
+      a = Co_act(),
       t = "",
-      ok = !1;
+      ok = !1,
+      cn = n + (n === 1 ? " controller" : " controllers") + " connected";
     if (Co.want)
-      if (Co.joined) ((t = `Player 2 ready on controller ${Co.pad2 + 1}` + (n < 2 ? " · P1 plays with keyboard, mouse or touch" : "")), (ok = !0));
-      else if (n >= 2) t = "Press A on controller 2 to join";
-      else if (n === 1) t = "Press A on the controller to join as P2 — P1 then plays with keyboard, mouse or touch. Or connect controller 2.";
+      if (Co.joined) ((t = n >= 2 ? `${cn} \xB7 P1 ready (controller ${Co_p1() + 1}) \xB7 P2 ready (controller ${Co.pad2 + 1})` : `Player 2 ready on controller ${Co.pad2 + 1} \xB7 P1 plays with keyboard, mouse or touch`), (ok = !0));
+      else if (n >= 2) t = `${cn} \xB7 P1 ready (controller ${a[0] + 1}) \xB7 P2: press A on controller ${a[1] + 1} to join, or just press PLAY`;
+      else if (n === 1) t = "1 controller connected \xB7 press A on it to join as P2 (P1 then plays with keyboard, mouse or touch), or connect a second controller and press A on it.";
       else
         t = sbTouchDev && !(typeof matchMedia == "function" && matchMedia("(pointer: fine)").matches)
-          ? "Co-op needs an Xbox controller for P2. Connect one and press A on it — until then PLAY starts solo."
-          : "Connect an Xbox controller for P2 and press A on it (P1 can use keyboard or mouse). Until then PLAY starts solo.";
+          ? "Co-op needs an Xbox controller for P2. Connect one and press A on it \u2014 until then PLAY starts solo."
+          : "No controller yet. Press a button on each Xbox controller (P1 can also use keyboard or mouse); until a second one is connected PLAY starts solo.";
+    else n >= 2 && (t = `${cn} \xB7 1 PLAYER is selected, so only controller ${a[0] + 1} flies. Press 2 PLAYERS (or the 2 key) for co-op.`);
     (t !== Co.hint && ((h.textContent = t), (Co.hint = t)), h.classList.toggle("hidden", !t), h.classList.toggle("ok", ok));
     if (Co.want) {
       let d = se.diff === "easy" ? "Easy" : "",
@@ -9060,17 +9147,19 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
   function Co_tick(dt) {
     if ((Co.tickT += dt) < 0.25) return;
     Co.tickT = 0;
+    Co_auto();
+    Co.pend >= 0 && (Co.joined || v.scene !== "play" || Co.pend !== Co_cand() ? (Co.pend = -1) : Co_try(Co.pend) && (Co.pend = -1));
     v.scene !== "play" && Co.joined && !Co_slotOn(Co.pad2) && ((Co.joined = !1), (Co.pad2 = -1));
     v.screen === "sTitle" && Co_title();
     let j = q("coJoin");
     if (!j) return;
     let s = v.sim && v.sim.s,
-      on = v.scene === "play" && !v.paused && Co.want && !Co.joined && s && !s.coop && !s.over && s.wave === (s.w0 || 0);
+      on = v.scene === "play" && !v.paused && Co.want && !Co.joined && s && !s.coop && !s.over;
     // [live] show the join banner for a few seconds per state, not the whole wave: it sat over the formation
-    let k = on ? (s === Co.jSim ? "" : "r") + (Co_slotOn(1) ? "2" : "1") : "";
+    let k = on ? (s === Co.jSim ? "" : "r") + (Co_cand() >= 0 ? "2" : "1") : "";
     on && k !== Co.jKey && ((Co.jKey = k.replace("r", "")), (Co.jSim = s), (Co.jT = 0));
     on && (Co.jT = (Co.jT || 0) + 0.25) > 5 && (on = !1);
-    (on && (j.textContent = Co_slotOn(1) ? "P2: press A on controller 2 to join" : "P2: connect controller 2 and press A to join"),
+    (on && (j.textContent = Co.pend >= 0 ? "P2 joins at the start of the next wave" : Co_cand() >= 0 ? `P2: press A on controller ${Co_cand() + 1} to join` : "P2: connect a second controller and press A on it to join"),
       j.classList.toggle("hidden", !on));
   }
   // player 2's input for one sim step
@@ -9244,20 +9333,21 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
       return v.screen === "sTitle" && j === Co_cand() ? (Co_join(j), Co_title(), !0) : !1;
     },
     coJoin(j) {
-      let e0 = v.sim ? v.sim.s.events.length : 0; // [overdrive]
-      if (v.scene !== "play" || j !== Co_cand() || !v.sim.join()) return !1;
-      Fa(v.sim.s.events.slice(e0)); // [overdrive] coop_join is emitted between steps: play its banner + chime now
-      return (Co_join(j), Wn(!0), !0);
+      if (Co_try(j)) return !0;
+      // [padfix] not a safe moment (wave cleared, shop, trial): join at the start of the next wave instead of ignoring the press
+      v.scene === "play" && j === Co_cand() && v.sim && !v.sim.s.coop && !v.sim.s.over && Co.pend !== j && ((Co.pend = j), ft("PLAYER 2 JOINS NEXT WAVE", "CO-OP"));
+      return !1;
     },
+    p1Slot: () => Co_p1(),
     setP2(x, y, pulse) {
       ((Co.st2.x = +x || 0), (Co.st2.y = +y || 0), (Co.st2.t = performance.now()), pulse && v.scene === "play" && !v.paused && (Co.pulse2 = !0));
     },
     coopLabel(on) {
       // controller badge: which player each connected pad steers
       let c = Co.want && Co.joined ? Co.pad2 : -1,
-        j = Co_cand();
-      if (c < 0 && j < 0) return on.length > 1 ? "P1 ×" + on.length + " pads" : "P1";
-      return on.map((x) => (x - 1 === c ? "P2" : x - 1 === j ? "P2?" : "P1")).join(" ");
+        j = Co_cand(),
+        p = Co_p1();
+      return on.map((x) => (x - 1 === c ? "P2" : x - 1 === j ? "P2?" : x - 1 === p ? "P1" : "\u2013")).join(" ");
     },
     players: () => (Co.want ? 2 : 1),
   });
@@ -10581,7 +10671,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     return { key: key, code: code, keyCode: kc || 0 };
   }
 
-  var cfg = null, slots = [null, null, null, null], prev = [{}, {}, {}, {}], held = {}, lastT = 0, started = false;
+  var cfg = null, slots = [null, null, null, null], lastIdx = [-1, -1, -1, -1], prev = [{}, {}, {}, {}], held = {}, lastT = 0, started = false;
   var cursorEl = null, cursor = { x: 0, y: 0, shown: false, down: null }, uiFocus = null, uiRepeat = {}, badgeEl = null, toastEl = null, toastT = 0, lastInfo = '';
   // consumed[slot][control]: a button used to press a menu item stays blocked from its game mapping until released
   // (so A on RESUME does not also fire the game's A action next frame). uiFirst: first item of the open menu, to spot a new menu.
@@ -10601,7 +10691,10 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     for (j = 0; j < 4; j++) if (slots[j] !== null && !seen[slots[j]]) { slots[j] = null; prev[j] = {}; toast('Controller ' + (j + 1) + ' disconnected'); }
     for (i = 0; i < list.length; i++) {
       var idx = list[i].index; if (slots.indexOf(idx) >= 0) continue;
-      for (j = 0; j < 4; j++) if (slots[j] === null) { slots[j] = idx; prev[j] = {}; toast('Controller ' + (j + 1) + ' connected'); break; }
+      var pick = -1; // [padfix] a pad that comes back with the same index gets its old slot (and so its old player) back
+      for (j = 0; j < 4; j++) if (slots[j] === null && lastIdx[j] === idx) { pick = j; break; }
+      if (pick < 0) for (j = 0; j < 4; j++) if (slots[j] === null) { pick = j; break; }
+      if (pick >= 0) { slots[pick] = idx; lastIdx[pick] = idx; prev[pick] = {}; toast('Controller ' + (pick + 1) + ' connected'); }
     }
     var out = [];
     for (j = 0; j < 4; j++) out[j] = slots[j] === null ? null : seen[slots[j]];
@@ -10859,7 +10952,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     });
   }
   // [coop] pad roles: 'p2' = player 2's pad (own stick/pulse, read in padLoop), 'join' = A joins as player 2, 'p1' = player 1
-  function role(slot) { var sb = SB(); return sb.coopSlot && sb.coopSlot() === slot ? 'p2' : sb.joinSlot && sb.joinSlot() === slot ? 'join' : 'p1'; }
+  function role(slot) { var sb = SB(); return sb.coopSlot && sb.coopSlot() === slot ? 'p2' : sb.joinSlot && sb.joinSlot() === slot ? 'join' : sb.p1Slot && sb.p1Slot() !== slot ? 'spare' : 'p1'; } // [padfix]
   function fullFn() { SB().toggleFullscreen && SB().toggleFullscreen(true); } // [fullscreen]
   function startFn() {
     if (shown('sTitle')) document.getElementById('bPlay').click();
@@ -10867,7 +10960,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     else if (!shown('sDiff')) key('KeyP', 'p');
   }
   VPad.init({
-    players: 2, // [coop] slot 1 gets its own mapping (player 2 or join) in co-op; otherwise the same as slot 0
+    players: 4, // [padfix] every pad slot gets its own role (player 1, player 2, joining, or spare)
     badgeText: function (on) { return SB().coopLabel ? SB().coopLabel(on) : on.map(function (x) { return 'P' + x; }).join(' '); }, // [coop] truthful badge
     badgeKey: function (on) { return SB().coopLabel ? SB().coopLabel(on) : ''; },
     ui: {
@@ -10883,6 +10976,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     },
     map: function (slot) {
       var r = role(slot); // [coop]
+      if (r === 'spare') return { Start: { fn: startFn } }; // [padfix] a third pad only works menus
       if (r === 'p2') return { Y: 'KeyM', Back: 'KeyR', Start: { fn: startFn } };
       if (r === 'join') return { A: { fn: function (s) { SB().coJoin && SB().coJoin(s); } }, Y: 'KeyM', Back: 'KeyR', Start: { fn: startFn } };
       return {
@@ -10902,14 +10996,13 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     requestAnimationFrame(padLoop);
     var now = performance.now();
     var sb = SB(), bx = 0, by = 0, bm = 0, act = false;
-    var co = sb.coopSlot ? sb.coopSlot() : -1, jn = sb.joinSlot ? sb.joinSlot() : -1, coAct = false, menu = !!document.querySelector('.screen:not(.hidden)'); // [coop]
+    var co = sb.coopSlot ? sb.coopSlot() : -1, jn = sb.joinSlot ? sb.joinSlot() : -1, p1 = sb.p1Slot ? sb.p1Slot() : -2, coAct = false, menu = !!document.querySelector('.screen:not(.hidden)'); // [coop]
     for (var j = 0; j < 4; j++) {
       var st = VPad.state(j);
       if (!st || !st.ax) { lastAny[j] = false; continue; }
       var x = st.ax[0] || 0, y = st.ax[1] || 0, m = Math.sqrt(x * x + y * y);
       if (j === co) { p2Pad(sb, st, x, y, m, menu, j); } // [coop] player 2 steers its own ship
-      else if (j !== jn) // [coop] a pad waiting to join does not steer player 1
-      if (m > bm) { bm = m; bx = x; by = y; }
+      else if (j === p1 && m > bm) { bm = m; bx = x; by = y; } // [padfix] only player 1's own pad steers player 1: pads are never merged
       var any = m > 0.5;
       for (var b = 0; b < BTNS.length && !any; b++) any = !!st[BTNS[b]];
       if (any && !lastAny[j]) { if (j === co || j === jn) coAct = true; else act = true; } // [coop]
@@ -10958,7 +11051,7 @@ html.sbPulseR #vpad-badge { right: auto !important; left: calc(10px + env(safe-a
     var co = SB().coopSlot ? SB().coopSlot() : -1;
     if (pl != null && co >= 0 && VPad._debug) {
       var sl = VPad._debug().slots; only = {};
-      for (var q = 0; q < sl.length; q++) if (sl[q] !== null && (pl === 1 ? q === co : q !== co)) only[sl[q]] = true;
+      for (var q = 0; q < sl.length; q++) if (sl[q] !== null && (pl === 1 ? q === co : q === (SB().p1Slot ? SB().p1Slot() : 0))) only[sl[q]] = true;
     }
     for (var i = 0; i < (list ? list.length : 0); i++) {
       var p = list[i], a = p && p.connected !== false && p.vibrationActuator;

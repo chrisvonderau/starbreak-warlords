@@ -12,6 +12,6 @@ A new version of STARBREAK: OVERDRIVE, built as a single self-contained `index.h
 - **Mac:** move the mouse or use arrows / WASD. Fire is automatic. Space or click = PULSE. P/Esc pauses, M mutes, R restarts, F goes full screen.
 - **iPad / iPhone:** drag anywhere to move, and tap the PULSE button.
 - **Xbox controller:** left stick or D-pad moves, **A** = PULSE, **Start** pauses, B goes back, Y mutes, View restarts. Hold the left stick in for full screen. In menus, use the D-pad to pick and A to press.
-- **2 players:** pick 2 PLAYERS on the title, then press A on controller 2.
+- **2 players:** connect both Xbox controllers (press a button on each): co-op switches on by itself. Press A on the second controller to join, or just press PLAY. Drop in later at any wave with A on the second controller. Each controller flies only its own ship.
 
 Saves use their own slot (`starbreak.warlords.v1.`), so STARBREAK and STARBREAK: OVERDRIVE saves are never touched. Original art and synthesized sound.
